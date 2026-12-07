@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0066cc">
+    <title>Medicine Reminder</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            color: #263445;
+            background: #f0f4f8;
+        }
+        * { box-sizing: border-box; }
+        body {
+            min-height: 100vh;
+            margin: 0;
+            padding: 32px 16px;
+            display: grid;
+            place-items: start center;
+        }
+        .container {
+            width: min(100%, 520px);
+            padding: 28px;
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 8px 28px rgba(27, 55, 85, .12);
+        }
+        h1 { margin: 0 0 8px; text-align: center; color: #0066cc; font-size: 1.8rem; }
+        .intro { margin: 0 0 22px; text-align: center; color: #617184; }
+        .clock {
+            margin-bottom: 24px;
+            padding: 12px;
+            border-radius: 10px;
+            background: #e6f0fa;
+            color: #174e80;
+            text-align: center;
+            font-size: 1.6rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; margin-bottom: 6px; font-weight: 650; }
+        input {
+            width: 100%;
+            min-height: 44px;
+            padding: 10px 12px;
+            border: 1px solid #c5d0dc;
+            border-radius: 7px;
+            background: #fff;
+            color: inherit;
+            font: inherit;
+        }
+        input:focus-visible, button:focus-visible { outline: 3px solid #80bdff; outline-offset: 2px; }
+        button {
+            min-height: 44px;
+            padding: 10px 14px;
+            border: 0;
+            border-radius: 7px;
+            background: #0066cc;
+            color: #fff;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:hover { background: #0052a3; }
+        .submit-button { width: 100%; margin-top: 4px; }
+        .section-heading { margin: 28px 0 12px; color: #263445; font-size: 1.15rem; }
+        .reminder-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+        .reminder-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px;
+            border-left: 4px solid #0066cc;
+            border-radius: 7px;
+            background: #f7fafe;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, .05);
+        }
+        .reminder-details { min-width: 0; overflow-wrap: anywhere; }
+        .reminder-details strong { display: block; margin-bottom: 3px; }
+        .reminder-meta { color: #596b7d; font-size: .92rem; }
+        .delete-btn { flex: 0 0 auto; width: auto; min-height: 38px; padding: 7px 11px; background: #d9303e; font-size: .9rem; }
+        .delete-btn:hover { background: #b42330; }
+        .empty-state { margin: 0; padding: 16px; border: 1px dashed #c5d0dc; border-radius: 7px; color: #617184; text-align: center; }
+        .status { min-height: 1.4em; margin: 12px 0 0; color: #526579; font-size: .9rem; }
+        @media (max-width: 420px) { .container { padding: 22px 18px; } .reminder-item { align-items: flex-start; } }
+    </style>
+</head>
+<body>
+<main class="container">
+    <h1>💊 Medicine Reminder</h1>
+    <p class="intro">Keep track of your daily medication schedule.</p>
+    <div class="clock" id="liveClock" role="timer" aria-label="Current local time">00:00:00</div>
+
+    <form id="reminderForm">
+        <div class="form-group">
+            <label for="medName">Medicine name</label>
+            <input type="text" id="medName" name="medName" placeholder="e.g., Paracetamol" autocomplete="off" required>
+        </div>
+        <div class="form-group">
+            <label for="dosage">Dosage / instructions</label>
+            <input type="text" id="dosage" name="dosage" placeholder="e.g., 1 tablet after food" autocomplete="off" required>
+        </div>
+        <div class="form-group">
+            <label for="medTime">Reminder time</label>
+            <input type="time" id="medTime" name="medTime" required>
+        </div>
+        <button class="submit-button" type="submit">Add reminder</button>
+    </form>
+
+    <p class="status" id="statusMessage" role="status" aria-live="polite"></p>
+    <h2 class="section-heading">Your reminders</h2>
+    <ul class="reminder-list" id="reminderList" aria-label="Medicine reminders"></ul>
+</main>
+
+<script>
+    "use strict";
+
+    const STORAGE_KEY = "medReminders";
+    const form = document.getElementById("reminderForm");
+    const reminderList = document.getElementById("reminderList");
+    const liveClock = document.getElementById("liveClock");
+    const statusMessage = document.getElementById("statusMessage");
+    let reminders = loadReminders();
+    let lastCheckedMinute = "";
+
+    function loadReminders() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+            return Array.isArray(saved) ? saved.filter((item) =>
+                item && typeof item.name === "string" && typeof item.dosage === "string" &&
+                typeof item.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time)
+            ) : [];
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function saveReminders() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(reminders));
+            return true;
+        } catch (error) {
+            statusMessage.textContent = "Could not save reminders in this browser.";
+            return false;
+        }
+    }
+
+    function renderReminders() {
+        reminderList.replaceChildren();
+        if (reminders.length === 0) {
+            const empty = document.createElement("li");
+            empty.className = "empty-state";
+            empty.textContent = "No reminders yet. Add one above to get started.";
+            reminderList.appendChild(empty);
+            return;
+        }
+
+        reminders.forEach((item, index) => {
+            const li = document.createElement("li");
+            li.className = "reminder-item";
+
+            const details = document.createElement("div");
+            details.className = "reminder-details";
+            const name = document.createElement("strong");
+            name.textContent = item.name;
+            const dosage = document.createElement("span");
+            dosage.className = "reminder-meta";
+            dosage.textContent = item.dosage;
+            const time = document.createElement("span");
+            time.className = "reminder-meta";
+            time.textContent = ` · ⏰ ${item.time}`;
+            details.append(name, document.createElement("br"), dosage, time);
+
+            const deleteButton = document.createElement("button");
+            deleteButton.type = "button";
+            deleteButton.className = "delete-btn";
+            deleteButton.textContent = "Delete";
+            deleteButton.setAttribute("aria-label", `Delete reminder for ${item.name}`);
+            deleteButton.addEventListener("click", () => deleteReminder(index));
+
+            li.append(details, deleteButton);
+            reminderList.appendChild(li);
+        });
+    }
+
+    function deleteReminder(index) {
+        const [removed] = reminders.splice(index, 1);
+        saveReminders();
+        renderReminders();
+        statusMessage.textContent = `${removed.name} reminder deleted.`;
+    }
+
+    function playAlarmSound() {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+
+        try {
+            const audioContext = new AudioContext();
+            const oscillator = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            oscillator.type = "sine";
+            oscillator.frequency.setValueAtTime(880, audioContext.currentTime);
+            gain.gain.setValueAtTime(0.15, audioContext.currentTime);
+            oscillator.connect(gain);
+            gain.connect(audioContext.destination);
+            oscillator.start();
+            oscillator.stop(audioContext.currentTime + 1);
+            oscillator.onended = () => audioContext.close();
+        } catch (error) {
+            // Sound may be unavailable when the browser blocks audio playback.
+        }
+    }
+
+    function notify(item) {
+        playAlarmSound();
+        if ("Notification" in window && Notification.permission === "granted") {
+            new Notification("Medicine reminder", {
+                body: `Time to take ${item.name} — ${item.dosage}`
+            });
+        }
+        statusMessage.textContent = `Reminder: ${item.name} — ${item.dosage}`;
+    }
+
+    function updateClockAndCheckReminders() {
+        const now = new Date();
+        const hours = String(now.getHours()).padStart(2, "0");
+        const minutes = String(now.getMinutes()).padStart(2, "0");
+        const seconds = String(now.getSeconds()).padStart(2, "0");
+        const currentTime = `${hours}:${minutes}`;
+        liveClock.textContent = `${hours}:${minutes}:${seconds}`;
+
+        // Check once per local-time minute; avoids missing a reminder if a timer tick skips second 00.
+        const dateKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()} ${currentTime}`;
+        if (dateKey !== lastCheckedMinute) {
+            lastCheckedMinute = dateKey;
+            reminders.filter((item) => item.time === currentTime).forEach(notify);
+        }
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const name = document.getElementById("medName").value.trim();
+        const dosage = document.getElementById("dosage").value.trim();
+        const time = document.getElementById("medTime").value;
+        if (!name || !dosage || !time) return;
+
+        reminders.push({ name, dosage, time });
+        saveReminders();
+        renderReminders();
+        form.reset();
+        statusMessage.textContent = `Reminder added for ${name} at ${time}.`;
+
+        // Ask only after a user action; browsers may require this for notification permission.
+        if ("Notification" in window && Notification.permission === "default") {
+            try {
+                await Notification.requestPermission();
+            } catch (error) {
+                // The in-page reminder and sound still work if permission is unavailable.
+            }
+        }
+    });
+
+    renderReminders();
+    updateClockAndCheckReminders();
+    window.setInterval(updateClockAndCheckReminders, 1000);
+</script>
+</body>
+</html>
